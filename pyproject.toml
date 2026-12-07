@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hyper-app"
+dynamic = ["version"]
+description = "Terminal workout tracker — RPE mesocycles, Upper/Lower or PPL."
+requires-python = ">=3.8"
+dependencies = []
+
+[project.scripts]
+hyper = "hyper_app.main:cli"
+
+[tool.setuptools]
+packages = ["hyper_app"]
+
+[tool.setuptools.dynamic]
+version = {attr = "hyper_app.__version__"}
