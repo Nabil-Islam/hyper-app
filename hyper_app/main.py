@@ -19,6 +19,7 @@ from . import store
 from . import workout as wk
 from . import __version__
 from .update import run_update
+from . import extras as ex
 
 
 class PauseSession(Exception):  pass
@@ -395,6 +396,47 @@ def start_new_meso(data):
     _print_split(split)
     return data
 
+# ── Mobility + Core (non-lifting days) ───────────────────────────────────────
+
+def run_extra(data):
+    key, sess = ex.next_extra(data)
+    header(sess["name"])
+    print("  Optional day — doesn't change your lifting rotation.")
+    print("  Easy and controlled: leave fresher than you arrived.")
+    print("  For each item:  ENTER = done  ·  s = skip  ·  or type what you did (e.g. 3x12, 40s)")
+    print("  /cancel to quit without saving")
+    items = {}
+    try:
+        for title, block in sess["blocks"]:
+            section(title)
+            for name, rx, cue in block:
+                last = ex.last_note(data, key, name)
+                print(f"\n  {name}  —  {rx}")
+                print(f"     {cue}")
+                if last and last not in ("done", "skipped"):
+                    print(f"     last time: {last}")
+                raw = input("   > ").strip()
+                if raw.lower() in ("/cancel", "/pause", "/done"):
+                    if raw.lower() == "/done":
+                        raise FinishEarly()
+                    raise CancelSession()
+                items[name] = "skipped" if raw.lower() == "s" else (raw or "done")
+    except CancelSession:
+        print("\n  ✗  Cancelled. Nothing saved."); return data
+    except FinishEarly:
+        if not items:
+            print("  Nothing logged — not saved."); return data
+
+    data.setdefault("extras", []).append(
+        {"date": str(date.today()), "key": key, "items": items})
+    data["extras_next"] = data.get("extras_next", 0) + 1
+    done = sum(1 for v in items.values() if v != "skipped")
+    nk, nxt = ex.next_extra(data)
+    print(); hr("═")
+    print(f"  ✓  {done}/{len(items)} done. Next extra day: {nxt['name'].split('—')[0].strip()}")
+    hr("═")
+    return data
+
 # ── Deload-only ───────────────────────────────────────────────────────────────
 
 def start_deload_only(data):
@@ -507,6 +549,7 @@ def main():
         print("  [2]  New meso")
         print("  [3]  View history")
         print("  [4]  Deload-only week (re-entry)")
+        print(f"  [5]  Mobility + Core {'A' if ex.next_extra(data)[0] == 'mob_a' else 'B'} (extra day)")
         print("  [U]  Update app")
         print("  [0]  Exit")
         hr("═")
@@ -517,6 +560,8 @@ def main():
             data = start_new_meso(data); _save(data)
         elif c == "3":
             view_history(data)
+        elif c == "5":
+            data = run_extra(data); _save(data)
         elif c == "4":
             data = start_deload_only(data); _save(data)
         elif c.lower() == "u":

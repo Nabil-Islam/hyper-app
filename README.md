@@ -37,6 +37,14 @@ for coming back after time off.
 ▲ marks a heavy anchor lift (5–8 reps, 2–3 min rest). ⇄ marks a superset: a set
 of A, straight into B, then rest.
 
+## Extra days
+
+Menu **5** runs a Mobility + Core session (~25-30 min), alternating
+**A** (hips / lower body) and **B** (shoulders / upper back). They're optional
+and never move your lifting rotation. For each item press Enter when done,
+`s` to skip, or type what you did (`3x12`, `40s`); next time it shows what you
+wrote.
+
 ## While training
 
 | Type | Does |
