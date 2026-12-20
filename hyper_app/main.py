@@ -348,7 +348,7 @@ def _run(data, meso, day_key, exercises, snum, done, sdate):
 # ── Split picker ──────────────────────────────────────────────────────────────
 
 def _pick_split(default):
-    keys = list(wk.SPLITS)            # ["ul4", "ppl6"]
+    keys = list(wk.SPLITS)            # ["ul4", "fb5", "ppl6"]
     print("  Split:")
     for i, k in enumerate(keys, 1):
         sp = wk.SPLITS[k]

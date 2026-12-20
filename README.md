@@ -23,7 +23,7 @@ installing or updating never touches it.
 
 ## Program
 
-**4-day Upper/Lower** (default) or **6-day PPL**, picked when you start a meso.
+**4-day Upper/Lower** (default), **5-day Full Body** or **6-day PPL**, picked when you start a meso.
 
 | Week | 1 | 2 | 3 | 4 | 5 | 6 |
 |---|---|---|---|---|---|---|
