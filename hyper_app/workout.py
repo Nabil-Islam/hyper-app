@@ -411,7 +411,8 @@ UL_SESSIONS = {'upper_a': {'name': 'Upper 1  —  Chest first',
 
 
 # ── 5-DAY FULL BODY ───────────────────────────────────────────────────────────
-# One heavy anchor most days (bench / SLDL / squat / row), Day 4 lighter.
+# Heavy anchor on Days 1, 3, 5 (bench / squat / row); Days 2 and 4 lighter.
+# SLDL swapped for a 45° back extension: same hinge, far less fatigue.
 # Squat day sits BEFORE the walking-lunge day so lunge soreness can't hurt it.
 # Same movement = same key across days, so weights carry between them.
 
@@ -463,15 +464,14 @@ FB_SESSIONS = {'fb1': {'name': 'Full Body 1  —  Chest + quads',
                                       'rep_range': '10-15',
                                       'note': 'Long-head stretch overhead.'}]}]},
  'fb2': {'name': 'Full Body 2  —  Hams + back',
-         'exercises': [{'key': 'sldl',
-                        'slot': 'Stiff-Leg Deadlift',
-                        'default': 'Barbell Stiff-Leg Deadlift',
+         'exercises': [{'key': 'back_ext',
+                        'slot': '45° Back Extension',
+                        'default': '45° Back Extension',
                         'muscle': 'hamstrings',
                         'sets': 3,
-                        'rep_range': '6-10',
-                        'note': 'Hamstring anchor. Hips back, slight knee bend, stretch hard, flat '
-                                'back.',
-                        'heavy': True},
+                        'rep_range': '8-12',
+                        'note': 'Pad just below the hip crease, back flat, hinge from the hips. Hold '
+                                'a plate/DB once 15 bodyweight reps are easy.'},
                        {'key': 'machine_hamstring_2',
                         'slot': 'Lying Leg Curl',
                         'default': 'Lying Leg Curl',
