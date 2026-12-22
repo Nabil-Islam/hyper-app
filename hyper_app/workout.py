@@ -412,7 +412,7 @@ UL_SESSIONS = {'upper_a': {'name': 'Upper 1  —  Chest first',
 
 # ── 5-DAY FULL BODY ───────────────────────────────────────────────────────────
 # Heavy anchor on Days 1, 3, 5 (bench / squat / row); Days 2 and 4 lighter.
-# SLDL swapped for a 45° back extension: same hinge, far less fatigue.
+# Day 2 hamstrings: Smith-machine Nordic curl (negatives) + lying leg curl.
 # Squat day sits BEFORE the walking-lunge day so lunge soreness can't hurt it.
 # Same movement = same key across days, so weights carry between them.
 
@@ -464,14 +464,17 @@ FB_SESSIONS = {'fb1': {'name': 'Full Body 1  —  Chest + quads',
                                       'rep_range': '10-15',
                                       'note': 'Long-head stretch overhead.'}]}]},
  'fb2': {'name': 'Full Body 2  —  Hams + back',
-         'exercises': [{'key': 'back_ext',
-                        'slot': '45° Back Extension',
-                        'default': '45° Back Extension',
+         'exercises': [{'key': 'nordic_curl',
+                        'slot': 'Nordic Curl (Smith)',
+                        'default': 'Nordic Curl — Smith Machine',
                         'muscle': 'hamstrings',
-                        'sets': 3,
-                        'rep_range': '8-12',
-                        'note': 'Pad just below the hip crease, back flat, hinge from the hips. Hold '
-                                'a plate/DB once 15 bodyweight reps are easy.'},
+                        'sets': 2,
+                        'rep_range': '3-6',
+                        'note': 'Smith bar low, heels hooked under it, pad under knees. Straight '
+                                'line knees-to-head, lower as SLOWLY as you can, catch on your '
+                                'hands, push back up. Negatives only to start. Weight: 0, or '
+                                'band assistance in kg if you use one. Add a 3rd set after 2-3 '
+                                'weeks once the soreness settles.'},
                        {'key': 'machine_hamstring_2',
                         'slot': 'Lying Leg Curl',
                         'default': 'Lying Leg Curl',
