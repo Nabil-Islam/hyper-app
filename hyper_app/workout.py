@@ -412,7 +412,7 @@ UL_SESSIONS = {'upper_a': {'name': 'Upper 1  —  Chest first',
 
 # ── 5-DAY FULL BODY ───────────────────────────────────────────────────────────
 # Heavy anchor on Days 1, 3, 5 (bench / squat / row); Days 2 and 4 lighter.
-# Day 2 hamstrings: Smith-machine Nordic curl (negatives) + lying leg curl.
+# Day 2 hamstrings: ball back extension (hip hinge) + lying leg curl (knee flexion).
 # Squat day sits BEFORE the walking-lunge day so lunge soreness can't hurt it.
 # Same movement = same key across days, so weights carry between them.
 
@@ -464,17 +464,15 @@ FB_SESSIONS = {'fb1': {'name': 'Full Body 1  —  Chest + quads',
                                       'rep_range': '10-15',
                                       'note': 'Long-head stretch overhead.'}]}]},
  'fb2': {'name': 'Full Body 2  —  Hams + back',
-         'exercises': [{'key': 'nordic_curl',
-                        'slot': 'Nordic Curl (Smith)',
-                        'default': 'Nordic Curl — Smith Machine',
+         'exercises': [{'key': 'ball_back_ext',
+                        'slot': 'Ball Back Extension',
+                        'default': 'Stability Ball Back Extension',
                         'muscle': 'hamstrings',
-                        'sets': 2,
-                        'rep_range': '3-6',
-                        'note': 'Smith bar low, heels hooked under it, pad under knees. Straight '
-                                'line knees-to-head, lower as SLOWLY as you can, catch on your '
-                                'hands, push back up. Negatives only to start. Weight: 0, or '
-                                'band assistance in kg if you use one. Add a 3rd set after 2-3 '
-                                'weeks once the soreness settles.'},
+                        'sets': 3,
+                        'rep_range': '12-20',
+                        'note': 'Hips on the ball, feet wide against the wall. Hinge down, rise to '
+                                'a straight line (no arching), 1s squeeze. Weight: 0, or a plate '
+                                'held to your chest once 20 reps are easy.'},
                        {'key': 'machine_hamstring_2',
                         'slot': 'Lying Leg Curl',
                         'default': 'Lying Leg Curl',
