@@ -37,17 +37,22 @@ for coming back after time off.
 ▲ marks a heavy anchor lift (5–8 reps, 2–3 min rest). ⇄ marks a superset: a set
 of A, straight into B, then rest.
 
-## 4-Day Strength
+## Strength programs
 
-Pick it under menu **2**. Days A to D rotate, and the app sets the weights:
+Pick one under menu **2**. The app sets the weights using the rules below.
+
+- **3-Day Light Start:** workouts A and B alternate, 10-11 sets each. Starts
+  light and adds weight every time. Made for keeping muscle on a cut.
+- **4-Day Strength:** days A to D, more sets, heavier start, weekly jumps.
+
 
 | Last session | Next time |
 |---|---|
-| All reps, under RPE 9 | add the weekly jump (squat and RDL 5kg, others 2.5kg) |
+| All reps, under RPE 9 | add the jump (squat and RDL 5kg, others 2.5kg) |
 | RPE 9 once | repeat the weight |
 | RPE 9 twice in a row, or missed reps | 10% off, build back |
 | Accessories: every set at the top of the range | add weight |
-| 4 of the 6 barbell lifts at RPE 9 | lighter week: half the sets, 10% less |
+| Most barbell lifts at RPE 9 | lighter week: half the sets, 10% less |
 
 Menu **4** starts or ends a lighter week by hand.
 

@@ -1,8 +1,12 @@
 """
-strength.py — 4-day strength program with rule-based weight progression.
+strength.py — strength programs with rule-based weight progression.
+
+  ss3   3-Day Light Start: A/B alternating, few sets, light weights that climb
+        every session. For keeping muscle on a cut with little energy.
+  str4  4-Day Strength: more volume, heavier start, weekly jumps.
 
 Barbell lifts ("linear"), decided from the reps and RPE of the last session:
-  all reps, under RPE 9        add the weekly jump
+  all reps, under RPE 9        add the jump
   RPE 9 once                   repeat the weight
   RPE 9 twice in a row         10% off, build back
   missed reps                  10% off, build back
@@ -17,9 +21,6 @@ import copy
 from datetime import date
 
 TYPE = "strength_v1"
-SPLIT = "str4"
-NAME = "4-Day Strength"
-SEQUENCE = ["str_a", "str_b", "str_c", "str_d"]
 BAR = 20.0
 SAFETY = "Set the safety bars. Stop if you get sharp pain."
 
@@ -34,7 +35,7 @@ def _acc(key, slot, muscle, sets, lo, hi, rest, step=2.5):
             "lo": lo, "hi": hi, "rest": rest, "step": step, "note": ""}
 
 
-DAYS = {
+STR4_DAYS = {
     "str_a": {"name": "Day A (Mon)", "exercises": [
         _lin("bb_squat", "Squat", "quads", 3, 5, 100.0, 5.0, "3-4 min", SAFETY),
         _lin("bb_bench", "Bench Press", "chest", 3, 5, 60.0, 2.5, "3 min", SAFETY),
@@ -67,8 +68,44 @@ DAYS = {
     ]},
 }
 
-LINEAR = [e for d in DAYS.values() for e in d["exercises"] if e["kind"] == "linear"]
-MOST = len(LINEAR) // 2 + 1        # "most lifts" = 4 of the 6 barbell lifts
+SS3_DAYS = {
+    "ss_a": {"name": "Workout A", "exercises": [
+        _lin("bb_squat", "Squat", "quads", 3, 5, 60.0, 5.0, "2-3 min", SAFETY),
+        _lin("bb_bench", "Bench Press", "chest", 3, 5, 40.0, 2.5, "2-3 min", SAFETY),
+        _acc("pulldown_underhand", "Underhand Pulldown", "back", 3, 8, 12, "90 sec"),
+        _acc("db_lateral_1", "Lateral Raise", "side delts", 2, 12, 15, "60 sec", 1.0),
+    ]},
+    "ss_b": {"name": "Workout B", "exercises": [
+        _lin("bb_rdl", "RDL", "hamstrings", 2, 6, 40.0, 5.0, "2-3 min",
+             "Only 2 sets, so it doesn't fry your hamstrings. Stop if you get sharp pain."),
+        _lin("bb_ohp", "Overhead Press", "shoulders", 3, 5, 25.0, 2.5, "2-3 min"),
+        _acc("seated_cable_row", "Cable Row", "back", 3, 8, 12, "90 sec"),
+        _acc("ez_bar_curl", "Curl", "biceps", 2, 10, 15, "60 sec"),
+    ]},
+}
+
+PLANS = {
+    "ss3": {"name": "3-Day Light Start", "sequence": ["ss_a", "ss_b"], "per_week": 3,
+            "days": SS3_DAYS, "every": "time",
+            "tip": "Low on energy? Do the first two lifts, then type /done. It still counts."},
+    "str4": {"name": "4-Day Strength", "sequence": ["str_a", "str_b", "str_c", "str_d"],
+             "per_week": 4, "days": STR4_DAYS, "every": "week", "tip": ""},
+}
+DAYS = {k: d for p in PLANS.values() for k, d in p["days"].items()}
+
+
+def plan_of(prog):
+    return PLANS[prog["split"]]
+
+
+def linear(split):
+    return [e for d in PLANS[split]["days"].values() for e in d["exercises"]
+            if e["kind"] == "linear"]
+
+
+def _most(split):
+    """"Most lifts": 4 of 6, or 3 of 4."""
+    return len(linear(split)) // 2 + 1
 
 
 def is_strength(prog):
@@ -86,10 +123,10 @@ def _ten_off(w):
 
 # ── Lifecycle ─────────────────────────────────────────────────────────────────
 
-def new_program(prev_state=None, starts=None):
+def new_program(split, prev_state=None, starts=None):
     """prev_state: weights from the last program. starts: {key: kg} overrides."""
     prev, state = prev_state or {}, {}
-    for d in DAYS.values():
+    for d in PLANS[split]["days"].values():
         for e in d["exercises"]:
             if e["kind"] == "light" or e["key"] in state:
                 continue
@@ -100,7 +137,7 @@ def new_program(prev_state=None, starts=None):
             else:
                 st["weight"] = (prev.get(e["key"]) or {}).get("last_weight")
             state[e["key"]] = st
-    return {"type": TYPE, "split": SPLIT, "start_date": str(date.today()),
+    return {"type": TYPE, "split": split, "start_date": str(date.today()),
             "session_number": 0, "day_index": 0, "current_week": 1,
             "light_left": 0, "state": state,
             "carry_state": copy.deepcopy(prev)}
@@ -116,7 +153,8 @@ def carry_state(prog):
 
 
 def next_day(prog):
-    key = SEQUENCE[prog["day_index"] % len(SEQUENCE)]
+    seq = plan_of(prog)["sequence"]
+    key = seq[prog["day_index"] % len(seq)]
     return key, DAYS[key]
 
 
@@ -170,7 +208,7 @@ def _apply_linear(e, st, entry):
         return f"{why}: 10% off, next {st['weight']:g} kg"
     if rpe >= 9:
         st["weight"], st["nines"] = top, 1
-        return f"RPE 9: repeat {top:g} kg next week"
+        return f"RPE 9: repeat {top:g} kg next time"
     st["weight"], st["nines"] = top + st["jump"], 0
     return f"next {st['weight']:g} kg (+{st['jump']:g})"
 
@@ -188,10 +226,11 @@ def _apply_reps(e, st, entry):
 def apply_session(prog, session):
     """Apply a finished session to the program. Returns lines to show."""
     light = bool(session.get("light_week"))
+    plan, lifts = plan_of(prog), linear(prog["split"])
     by_slot = {e["slot"]: e for e in DAYS[session["day"]]["exercises"]}
     notes = []
     if light and prog["light_left"] <= 0:          # only when replaying a manual one
-        prog["light_left"] = len(SEQUENCE)
+        prog["light_left"] = plan["per_week"]
     if not light:
         for entry in session["exercises"]:
             e = by_slot.get(entry["slot"])
@@ -204,25 +243,25 @@ def apply_session(prog, session):
             st["last_reps"] = entry["sets"][-1]["reps"]
 
     prog["session_number"] += 1
-    prog["day_index"] = (prog["day_index"] + 1) % len(SEQUENCE)
-    if prog["day_index"] == 0:
-        prog["current_week"] += 1
+    prog["day_index"] = (prog["day_index"] + 1) % len(plan["sequence"])
+    prog["current_week"] = prog["session_number"] // plan["per_week"] + 1
 
     if light:
         prog["light_left"] -= 1
         if prog["light_left"] == 0:
             notes.append("Lighter week done. Back to normal weights.")
-    elif sum(prog["state"][e["key"]]["hard"] for e in LINEAR) >= MOST:
-        prog["light_left"] = len(SEQUENCE)
-        for e in LINEAR:
+    elif sum(prog["state"][e["key"]]["hard"] for e in lifts) >= _most(prog["split"]):
+        prog["light_left"] = plan["per_week"]
+        for e in lifts:
             prog["state"][e["key"]]["hard"] = False
-        notes.append("Most barbell lifts are at RPE 9: your next 4 sessions are a lighter week.")
+        notes.append(f"Most barbell lifts are at RPE 9: your next {plan['per_week']} sessions are a lighter week.")
     return notes
 
 
 def should_periodise(prog):
     """Most lifts needed another cut after already having two."""
-    return sum(prog["state"][e["key"]]["cuts"] >= 3 for e in LINEAR) >= MOST
+    return (sum(prog["state"][e["key"]]["cuts"] >= 3 for e in linear(prog["split"]))
+            >= _most(prog["split"]))
 
 
 # ── Log lookups ───────────────────────────────────────────────────────────────
@@ -238,22 +277,24 @@ def last_time(sessions, day_key, slot):
 
 def rebuild(sessions):
     """Recreate a lost program by replaying its log. None if the last session isn't ours."""
-    block = []
+    split = next((k for k, p in PLANS.items()
+                  if sessions and sessions[-1].get("day") in p["days"]), None)
+    if not split:
+        return None
+    plan, block = PLANS[split], []
     for s in reversed(sessions):
-        if s.get("day") not in DAYS:
+        if s.get("day") not in plan["days"]:
             break
         block.append(s)
         if s.get("session_n") == 1:
             break
-    if not block:
-        return None
     block.reverse()
-    prog = new_program()
+    prog = new_program(split)
     prog["start_date"] = block[0].get("date", prog["start_date"])
     for s in block:
-        prog["day_index"] = SEQUENCE.index(s["day"])
+        prog["day_index"] = plan["sequence"].index(s["day"])
         apply_session(prog, s)
     prog["session_number"] = block[-1].get("session_n", len(block))
-    prog["current_week"] = (prog["session_number"] // len(SEQUENCE)) + 1
+    prog["current_week"] = prog["session_number"] // plan["per_week"] + 1
     prog["rebuilt_from"] = len(block)
     return prog

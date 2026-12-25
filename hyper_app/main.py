@@ -417,6 +417,8 @@ def run_strength(data):
 
     light = prog["light_left"] > 0
     header(f"Session {snum}  ·  {day['name']}" + ("  ·  LIGHTER WEEK" if light else ""))
+    if sg.plan_of(prog)["tip"]:
+        print(f"  {sg.plan_of(prog)['tip']}")
     done = {x["slot"] for x in log}
     todo = [e for e in day["exercises"] if e["slot"] not in done]
     for i, e in enumerate(todo):
@@ -451,20 +453,21 @@ def run_strength(data):
     return data
 
 
-def start_strength(data, prev_state):
-    prev = prev_state or {}
-    print("\n  Week 1 weights:")
-    for e in sg.LINEAR:
+def start_strength(data, split, prev_state):
+    prev, plan = prev_state or {}, sg.PLANS[split]
+    lifts = sg.linear(split)
+    print("\n  Starting weights:")
+    for e in lifts:
         last = (prev.get(e["key"]) or {}).get("last_weight")
         ltxt = f"   (last logged {last:g})" if last else ""
-        print(f"    {e['slot']:<20} {e['start']:g} kg   +{e['jump']:g}/week{ltxt}")
+        print(f"    {e['slot']:<20} {e['start']:g} kg   +{e['jump']:g} a {plan['every']}{ltxt}")
     starts = {}
     if confirm("Change any of them?"):
-        for e in sg.LINEAR:
+        for e in lifts:
             starts[e["key"]] = pfloat(f"  {e['slot']} (kg)", e["start"])
-    data["program"] = sg.new_program(prev, starts)
+    data["program"] = sg.new_program(split, prev, starts)
     data.pop("paused_session", None)
-    print(f"\n  ✓  {sg.NAME} created. First up: Day A.")
+    print(f"\n  ✓  {plan['name']} created. First up: {sg.next_day(data['program'])[1]['name']}.")
     return data
 
 
@@ -474,15 +477,16 @@ def toggle_light_week(data):
         if confirm("End the lighter week now?"):
             prog["light_left"] = 0
             print("  Back to normal weights.")
-    elif confirm("Make your next 4 sessions a lighter week (half the sets, 10% less weight)?"):
-        prog["light_left"] = len(sg.SEQUENCE)
+    elif confirm(f"Make your next {sg.plan_of(prog)['per_week']} sessions a lighter week "
+                 "(half the sets, 10% less weight)?"):
+        prog["light_left"] = sg.plan_of(prog)["per_week"]
         print("  ✓  Lighter week on.")
     return data
 
 
 def _strength_status(prog, paused, sessions):
     day_key, day = sg.next_day(prog)
-    print(f"  {sg.NAME}  ·  Week {prog['current_week']}")
+    print(f"  {sg.plan_of(prog)['name']}  ·  Week {prog['current_week']}")
     if prog["light_left"] > 0:
         print(f"  🔄  LIGHTER WEEK  ·  {prog['light_left']} session(s) left")
     print(f"  Next    : {day['name']}  (session {prog['session_number'] + 1})\n")
@@ -501,7 +505,7 @@ def _strength_status(prog, paused, sessions):
 def _pick_split(default, strength=False):
     splits = dict(wk.SPLITS)
     if strength:
-        splits[sg.SPLIT] = {"name": sg.NAME, "sequence": sg.SEQUENCE}
+        splits.update(sg.PLANS)
     keys = list(splits)
     if default not in keys:
         default = wk.DEFAULT_SPLIT
@@ -509,7 +513,7 @@ def _pick_split(default, strength=False):
     for i, k in enumerate(keys, 1):
         sp = splits[k]
         mark = "  (default)" if k == default else ""
-        print(f"   [{i}] {sp['name']:<20} {len(sp['sequence'])} sessions/week{mark}")
+        print(f"   [{i}] {sp['name']:<20} {sp.get('per_week', len(sp['sequence']))} sessions/week{mark}")
     d = keys.index(default) + 1
     c = pint("Choose", lo=1, hi=len(keys), default=d)
     return keys[c - 1]
@@ -539,8 +543,8 @@ def start_new_meso(data):
     # Default to whatever you were on (e.g. the split you just deloaded into)
     split = _pick_split(wk.split_of(prog) if prog else wk.DEFAULT_SPLIT, strength=True)
     prev = sg.carry_state(prog)
-    if split == sg.SPLIT:
-        return start_strength(data, prev)
+    if split in sg.PLANS:
+        return start_strength(data, split, prev)
 
     data["program"] = wk.new_meso(split, prev)
     data.pop("paused_session", None)
@@ -627,7 +631,7 @@ def view_history(data):
     for s in sessions[-n:]:
         if s.get("day") in sg.DAYS:
             tag = "  [LIGHTER]" if s.get("light_week") else ""
-            print(f"  {s['date']}  ·  Strength {sg.DAYS[s['day']]['name']}  ·  W{s['week']}{tag}")
+            print(f"  {s['date']}  ·  {sg.DAYS[s['day']]['name']}  ·  W{s['week']}{tag}")
             for x in s["exercises"]:
                 rtxt = f"   RPE {x['rpe']:g}" if x.get("rpe") else ""
                 print(f"    · {x['name']:<22} " + "  ".join(f"{y['weight']:g}×{y['reps']}" for y in x["sets"]) + rtxt)
