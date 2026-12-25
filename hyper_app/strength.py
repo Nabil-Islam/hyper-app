@@ -1,0 +1,259 @@
+"""
+strength.py — 4-day strength program with rule-based weight progression.
+
+Barbell lifts ("linear"), decided from the reps and RPE of the last session:
+  all reps, under RPE 9        add the weekly jump
+  RPE 9 once                   repeat the weight
+  RPE 9 twice in a row         10% off, build back
+  missed reps                  10% off, build back
+Everything else ("reps"): add weight once every set reaches the top of the range.
+Most barbell lifts at RPE 9:   lighter week (half the sets, 10% less weight).
+
+Weights only change in apply_session(), when a session is saved. Pausing or
+cancelling can't alter them, and a lost program can be rebuilt by replaying
+the log.
+"""
+import copy
+from datetime import date
+
+TYPE = "strength_v1"
+SPLIT = "str4"
+NAME = "4-Day Strength"
+SEQUENCE = ["str_a", "str_b", "str_c", "str_d"]
+BAR = 20.0
+SAFETY = "Set the safety bars. Stop if you get sharp pain."
+
+
+def _lin(key, slot, muscle, sets, reps, start, jump, rest, note=""):
+    return {"kind": "linear", "key": key, "slot": slot, "muscle": muscle, "sets": sets,
+            "reps": reps, "start": start, "jump": jump, "rest": rest, "note": note}
+
+
+def _acc(key, slot, muscle, sets, lo, hi, rest, step=2.5):
+    return {"kind": "reps", "key": key, "slot": slot, "muscle": muscle, "sets": sets,
+            "lo": lo, "hi": hi, "rest": rest, "step": step, "note": ""}
+
+
+DAYS = {
+    "str_a": {"name": "Day A (Mon)", "exercises": [
+        _lin("bb_squat", "Squat", "quads", 3, 5, 100.0, 5.0, "3-4 min", SAFETY),
+        _lin("bb_bench", "Bench Press", "chest", 3, 5, 60.0, 2.5, "3 min", SAFETY),
+        _acc("pulldown_underhand", "Underhand Pulldown", "back", 3, 8, 12, "90 sec"),
+    ]},
+    "str_b": {"name": "Day B (Tue)", "exercises": [
+        _lin("bb_rdl", "RDL", "hamstrings", 3, 6, 100.0, 5.0, "3 min",
+             "No straps. Stop if you get sharp pain."),
+        _lin("bb_ohp", "Overhead Press", "shoulders", 3, 5, 40.0, 2.5, "3 min"),
+        _acc("db_lateral_1", "Lateral Raise", "side delts", 3, 12, 15, "60 sec", 1.0),
+        _acc("calf_1", "Calf Raise", "calves", 2, 10, 15, "60 sec"),
+    ]},
+    "str_c": {"name": "Day C (Thu)", "exercises": [
+        {"kind": "light", "key": "light_squat", "slot": "Light Squat", "muscle": "quads",
+         "sets": 2, "reps": 5, "of": "bb_squat", "pct": 0.80, "rest": "2 min", "note": SAFETY},
+        _lin("cg_bench", "Close-Grip Bench", "chest/triceps", 3, 6, 50.0, 2.5, "2-3 min", SAFETY),
+        _lin("bb_row", "Barbell Row", "back", 3, 6, 60.0, 2.5, "2 min"),
+        _acc("tricep_pushdown", "Triceps Pushdown", "triceps", 2, 10, 15, "60 sec"),
+        _acc("cable_crunch", "Cable Crunch", "abs", 2, 10, 15, "60 sec"),
+    ]},
+    "str_d": {"name": "Day D (Sat)", "exercises": [
+        _acc("machine_chest_press", "Chest Press", "chest", 2, 8, 12, "60-90 sec"),
+        _acc("seated_cable_row", "Cable Row", "back", 2, 8, 12, "60-90 sec"),
+        _acc("ez_bar_curl", "Curl", "biceps", 2, 10, 15, "60-90 sec"),
+        _acc("seated_leg_curl", "Leg Curl", "hamstrings", 2, 10, 15, "60-90 sec"),
+        _acc("calf_1", "Calf Raise", "calves", 2, 10, 15, "60-90 sec"),
+        _acc("cable_crunch", "Cable Crunch", "abs", 2, 10, 15, "60-90 sec"),
+        _acc("db_wrist_curl", "Forearm Curl", "forearms", 2, 10, 15, "60-90 sec"),
+        _acc("db_lateral_1", "Lateral Raise", "side delts", 2, 12, 15, "60-90 sec", 1.0),
+    ]},
+}
+
+LINEAR = [e for d in DAYS.values() for e in d["exercises"] if e["kind"] == "linear"]
+MOST = len(LINEAR) // 2 + 1        # "most lifts" = 4 of the 6 barbell lifts
+
+
+def is_strength(prog):
+    return bool(prog) and prog.get("type") == TYPE
+
+
+def round_plate(w):
+    """Nearest 2.5 kg, halves rounded up."""
+    return int(w / 2.5 + 0.5) * 2.5
+
+
+def _ten_off(w):
+    return max(BAR, min(round_plate(w * 0.9), w - 2.5)) if w > BAR else w
+
+
+# ── Lifecycle ─────────────────────────────────────────────────────────────────
+
+def new_program(prev_state=None, starts=None):
+    """prev_state: weights from the last program. starts: {key: kg} overrides."""
+    prev, state = prev_state or {}, {}
+    for d in DAYS.values():
+        for e in d["exercises"]:
+            if e["kind"] == "light" or e["key"] in state:
+                continue
+            st = {"name": e["slot"], "last_weight": None, "last_reps": None}
+            if e["kind"] == "linear":
+                st.update(weight=float((starts or {}).get(e["key"], e["start"])),
+                          jump=e["jump"], nines=0, hard=False, cuts=0)
+            else:
+                st["weight"] = (prev.get(e["key"]) or {}).get("last_weight")
+            state[e["key"]] = st
+    return {"type": TYPE, "split": SPLIT, "start_date": str(date.today()),
+            "session_number": 0, "day_index": 0, "current_week": 1,
+            "light_left": 0, "state": state,
+            "carry_state": copy.deepcopy(prev)}
+
+
+def carry_state(prog):
+    """Weights to hand to the next program, including ones from before this block."""
+    if not is_strength(prog):
+        return (prog or {}).get("state")
+    out = dict(prog.get("carry_state") or {})
+    out.update({k: v for k, v in prog["state"].items() if v.get("last_weight") is not None})
+    return out
+
+
+def next_day(prog):
+    key = SEQUENCE[prog["day_index"] % len(SEQUENCE)]
+    return key, DAYS[key]
+
+
+# ── What to do today ──────────────────────────────────────────────────────────
+
+def target(prog, e):
+    """→ (weight or None, sets, reps text)"""
+    light = prog["light_left"] > 0
+    if e["kind"] == "light":
+        sq = prog["state"][e["of"]]
+        w = (sq["last_weight"] or sq["weight"]) * e["pct"]
+    else:
+        w = prog["state"][e["key"]]["weight"]
+    if w is not None and light:
+        w *= 0.9
+    if w is not None and e["kind"] != "reps":
+        w = max(BAR, round_plate(w))
+    elif w is not None:
+        w = round(w, 1)
+    sets = (e["sets"] + 1) // 2 if light else e["sets"]
+    reps = f"{e['lo']}-{e['hi']}" if e["kind"] == "reps" else str(e["reps"])
+    return w, sets, reps
+
+
+def warmup(weight, first):
+    """First lift gets the empty bar too; later barbell lifts just the lighter sets."""
+    out = [(BAR, 10)] if first else []
+    for pct, reps in ((0.50, 5), (0.70, 3), (0.85, 1)):
+        w = max(BAR, round_plate(weight * pct))
+        if w < weight and (not out or w > out[-1][0]):
+            out.append((w, reps))
+    return out
+
+
+# ── Progression ───────────────────────────────────────────────────────────────
+
+def _apply_linear(e, st, entry):
+    sets = entry["sets"]
+    top = max(s["weight"] for s in sets)
+    after_top = sets[[s["weight"] for s in sets].index(top):]
+    missed = (len(sets) < e["sets"] or any(s["reps"] < e["reps"] for s in sets)
+              or any(s["weight"] < top for s in after_top))
+    rpe = entry.get("rpe") or 0
+    if entry.get("small_jumps"):
+        st["jump"] = 2.5
+    st["hard"] = missed or rpe >= 9
+    if missed or (rpe >= 9 and st["nines"] >= 1):
+        st["weight"], st["nines"] = _ten_off(top), 0
+        st["cuts"] += 1
+        why = "missed reps" if missed else "RPE 9 twice in a row"
+        return f"{why}: 10% off, next {st['weight']:g} kg"
+    if rpe >= 9:
+        st["weight"], st["nines"] = top, 1
+        return f"RPE 9: repeat {top:g} kg next week"
+    st["weight"], st["nines"] = top + st["jump"], 0
+    return f"next {st['weight']:g} kg (+{st['jump']:g})"
+
+
+def _apply_reps(e, st, entry):
+    sets = entry["sets"]
+    w = sets[-1]["weight"]
+    if len(sets) >= e["sets"] and all(s["reps"] >= e["hi"] for s in sets):
+        st["weight"] = w + e["step"]
+        return f"every set hit {e['hi']}: go up to about {st['weight']:g} kg"
+    st["weight"] = w
+    return f"stay at {w:g} kg, add reps"
+
+
+def apply_session(prog, session):
+    """Apply a finished session to the program. Returns lines to show."""
+    light = bool(session.get("light_week"))
+    by_slot = {e["slot"]: e for e in DAYS[session["day"]]["exercises"]}
+    notes = []
+    if light and prog["light_left"] <= 0:          # only when replaying a manual one
+        prog["light_left"] = len(SEQUENCE)
+    if not light:
+        for entry in session["exercises"]:
+            e = by_slot.get(entry["slot"])
+            if not e or not entry["sets"] or e["kind"] == "light":
+                continue
+            st = prog["state"][e["key"]]
+            fn = _apply_linear if e["kind"] == "linear" else _apply_reps
+            notes.append(f"{e['slot']}: {fn(e, st, entry)}")
+            st["last_weight"] = max(s["weight"] for s in entry["sets"])
+            st["last_reps"] = entry["sets"][-1]["reps"]
+
+    prog["session_number"] += 1
+    prog["day_index"] = (prog["day_index"] + 1) % len(SEQUENCE)
+    if prog["day_index"] == 0:
+        prog["current_week"] += 1
+
+    if light:
+        prog["light_left"] -= 1
+        if prog["light_left"] == 0:
+            notes.append("Lighter week done. Back to normal weights.")
+    elif sum(prog["state"][e["key"]]["hard"] for e in LINEAR) >= MOST:
+        prog["light_left"] = len(SEQUENCE)
+        for e in LINEAR:
+            prog["state"][e["key"]]["hard"] = False
+        notes.append("Most barbell lifts are at RPE 9: your next 4 sessions are a lighter week.")
+    return notes
+
+
+def should_periodise(prog):
+    """Most lifts needed another cut after already having two."""
+    return sum(prog["state"][e["key"]]["cuts"] >= 3 for e in LINEAR) >= MOST
+
+
+# ── Log lookups ───────────────────────────────────────────────────────────────
+
+def last_time(sessions, day_key, slot):
+    for s in reversed(sessions):
+        if s.get("day") == day_key and not s.get("light_week"):
+            for x in s.get("exercises", []):
+                if x.get("slot") == slot and x.get("sets"):
+                    return x
+    return None
+
+
+def rebuild(sessions):
+    """Recreate a lost program by replaying its log. None if the last session isn't ours."""
+    block = []
+    for s in reversed(sessions):
+        if s.get("day") not in DAYS:
+            break
+        block.append(s)
+        if s.get("session_n") == 1:
+            break
+    if not block:
+        return None
+    block.reverse()
+    prog = new_program()
+    prog["start_date"] = block[0].get("date", prog["start_date"])
+    for s in block:
+        prog["day_index"] = SEQUENCE.index(s["day"])
+        apply_session(prog, s)
+    prog["session_number"] = block[-1].get("session_n", len(block))
+    prog["current_week"] = (prog["session_number"] // len(SEQUENCE)) + 1
+    prog["rebuilt_from"] = len(block)
+    return prog

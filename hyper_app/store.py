@@ -9,6 +9,7 @@ from pathlib import Path
 
 DATA_PATH = Path.home() / ".workout_data.json"
 CURRENT_TYPE = "rpe_meso_v5"
+KNOWN_TYPES = (CURRENT_TYPE, "strength_v1")
 
 
 def load_data():
@@ -26,7 +27,7 @@ def load_data():
         prog["type"] = CURRENT_TYPE
         prog.setdefault("split", "ppl6")
     # Anything else unrecognised: archive it instead of deleting it.
-    if prog and prog.get("type") != CURRENT_TYPE:
+    if prog and prog.get("type") not in KNOWN_TYPES:
         data.setdefault("program_archive", []).append(prog)
         data["program"] = None
         data.pop("paused_session", None)

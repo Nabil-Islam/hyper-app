@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-main.py — Workout Tracker · 6-day PPL · RPE 7→8→9 → 2-phase deload
+main.py — Workout Tracker · RPE mesos, plus a rule-based strength program
 Data: ~/.workout_data.json
 
 Complete your sets at the week's TARGET RPE. That's it.
@@ -20,6 +20,7 @@ from . import workout as wk
 from . import __version__
 from .update import run_update
 from . import extras as ex
+from . import strength as sg
 
 
 class PauseSession(Exception):  pass
@@ -65,6 +66,11 @@ def pfloat(text, default=None, allow_undo=False):
         try: return float(raw)
         except ValueError:
             print("    ! Number please (e.g. 40 or 42.5).")
+
+def confirm(text):
+    raw = input(f"  {text} (y/n): ").strip()
+    _check(raw)
+    return raw.lower() == "y"
 
 # ── Exercise ──────────────────────────────────────────────────────────────────
 
@@ -125,7 +131,7 @@ def _finish(ex, st, meso, sets_logged):
     }
 
 
-def _log_sequence(plan, start):
+def _log_sequence(plan, start, reps_default=None):
     """
     plan  : list of (label, idx, set_no, rest_after)
     start : {idx: default weight}
@@ -139,7 +145,7 @@ def _log_sequence(plan, start):
         label, idx, n, rest_after = plan[k]
         try:
             w = pfloat(f"    {label}Set {n} weight", cur[idx], allow_undo=True)
-            r = pint(f"    {label}Set {n} reps", lo=0, allow_undo=True)
+            r = pint(f"    {label}Set {n} reps", lo=0, default=reps_default, allow_undo=True)
         except UndoSet:
             if k == 0:
                 print("    (nothing to undo yet)")
@@ -228,26 +234,37 @@ def _run_superset(pair, states, meso, sessions, day_key, snum):
 
 # ── Session ───────────────────────────────────────────────────────────────────
 
+def _ask_paused(data):
+    """"r" resume, "b" back to menu, None = nothing paused (or it was discarded)."""
+    paused = data.get("paused_session")
+    if not paused:
+        return None
+    print(); hr("═")
+    done = ", ".join(e["slot"] for e in paused["exercises_done"]) or "none"
+    left = ", ".join(r["slot"] for r in paused["exercises_remaining"])
+    print(f"  ⏸  Paused from {paused['date']}")
+    print(f"     Done      : {done}")
+    print(f"     Remaining : {left}")
+    hr("═")
+    c = input("  Resume (r) · Discard (s) · Back (b): ").strip().lower()
+    if c in ("b", "r"):
+        return c
+    data.pop("paused_session", None); print("  Discarded.")
+    return None
+
+
 def run_session(data):
     meso = data.get("program")
     if not meso:
         print("\n  No program — start one (option 2)."); return data
+    if sg.is_strength(meso):
+        return run_strength(data)
     if meso.get("deload_done"):
         print("\n  Meso complete! Start a fresh one (option 2)."); return data
 
-    paused = data.get("paused_session")
-    if paused:
-        print(); hr("═")
-        done = ", ".join(e["slot"] for e in paused["exercises_done"]) or "none"
-        left = ", ".join(r["slot"] for r in paused["exercises_remaining"])
-        print(f"  ⏸  Paused from {paused['date']}")
-        print(f"     Done      : {done}")
-        print(f"     Remaining : {left}")
-        hr("═")
-        c = input("  Resume (r) · Discard (s) · Back (b): ").strip().lower()
-        if c == "b": return data
-        if c == "r": return _resume(data, paused, meso)
-        data.pop("paused_session", None); print("  Discarded.")
+    choice = _ask_paused(data)
+    if choice == "b": return data
+    if choice == "r": return _resume(data, data["paused_session"], meso)
 
     is_deload = meso.get("is_deload", False)
     rpe = wk.get_current_rpe(meso)
@@ -345,13 +362,152 @@ def _run(data, meso, day_key, exercises, snum, done, sdate):
     hr("═")
     return data
 
+# ── Strength program ─────────────────────────────────────────────────────────
+
+def _prpe():
+    while True:
+        v = pfloat("RPE of your hardest set (1-10)")
+        if 1 <= v <= 10: return v
+        print("    ! 1 to 10 (9 = one rep left, 10 = nothing left).")
+
+
+def _strength_exercise(e, prog, sessions, day_key, first):
+    weight, sets, reps = sg.target(prog, e)
+    light = prog["light_left"] > 0
+    barbell = e["kind"] != "reps"
+    section(f"{e['slot'].upper()}  ·  {e['muscle']}")
+    wtxt = f"{weight:g} kg" if weight is not None else "by feel"
+    print(f"  {sets} sets × {reps}   @  {wtxt}   ·   rest {e['rest']}")
+    if light:
+        print("  Lighter week: half the sets, 10% less weight.")
+    elif e["kind"] == "light":
+        print("  80% of your Day A squat. Keep it easy and crisp.")
+    elif not barbell:
+        print(f"  Leave ~2 in reserve. Add weight once every set hits {e['hi']}.")
+    if barbell:
+        lead = "Warm up" if first else "Lighter sets first"
+        print(f"  {lead}: " + " → ".join(f"{w:g}×{r}" for w, r in sg.warmup(weight, first)))
+    if e["note"]:
+        print(f"  {e['note']}")
+    prev = sg.last_time(sessions, day_key, e["slot"])
+    if prev:
+        rtxt = f"  RPE {prev['rpe']:g}" if prev.get("rpe") else ""
+        print("  ── last time : " + "  ".join(f"{x['weight']:g}×{x['reps']}" for x in prev["sets"]) + rtxt)
+    print("  · /undo · /pause · /done · /cancel ·\n")
+
+    w = pfloat("  Working weight (kg)", weight)
+    plan = [("", 0, i, False) for i in range(1, sets + 1)]
+    logged = _review(_log_sequence(plan, {0: w}, e["reps"] if barbell else None), {0: ""})[0]
+    entry = {"slot": e["slot"], "name": e["slot"], "muscle": e["muscle"], "sets": logged}
+    if e["kind"] == "linear" and not light:
+        entry["rpe"] = _prpe()
+        if prog["state"][e["key"]]["jump"] > 2.5 and entry["rpe"] >= 8:
+            entry["small_jumps"] = confirm("Are the 5kg jumps getting hard? Switch to +2.5kg")
+    return entry
+
+
+def run_strength(data):
+    prog = data["program"]
+    choice = _ask_paused(data)
+    if choice == "b": return data
+    day_key, day = sg.next_day(prog)
+    snum, sdate, log = prog["session_number"] + 1, str(date.today()), []
+    if choice == "r":
+        sdate, log = data["paused_session"]["date"], list(data["paused_session"]["exercises_done"])
+
+    light = prog["light_left"] > 0
+    header(f"Session {snum}  ·  {day['name']}" + ("  ·  LIGHTER WEEK" if light else ""))
+    done = {x["slot"] for x in log}
+    todo = [e for e in day["exercises"] if e["slot"] not in done]
+    for i, e in enumerate(todo):
+        try:
+            log.append(_strength_exercise(e, prog, data["sessions"], day_key,
+                                          first=e is day["exercises"][0]))
+        except PauseSession:
+            data["paused_session"] = {
+                "date": sdate, "session_n": snum, "day_key": day_key, "exercises_done": log,
+                "exercises_remaining": [{"slot": x["slot"]} for x in todo[i:]]}
+            print("\n  ⏸  Paused. Progress saved."); return data
+        except CancelSession:
+            data.pop("paused_session", None)
+            print("\n  ✗  Cancelled. Nothing saved."); return data
+        except FinishEarly:
+            if not log:
+                print("  Nothing logged — not saved."); return data
+            print(f"\n  Finishing early — saving {len(log)} exercise(s)."); break
+
+    data.pop("paused_session", None)
+    session = {"date": sdate, "session_n": snum, "day": day_key, "week": prog["current_week"],
+               "rpe_target": None, "is_deload": False, "light_week": light, "exercises": log}
+    data["sessions"].append(session)
+    notes = sg.apply_session(prog, session)
+
+    print(); hr("═")
+    print("  ✓  Session logged.")
+    for n in notes:
+        print(f"     {n}")
+    print(f"\n     Next up: {sg.next_day(prog)[1]['name']}")
+    hr("═")
+    return data
+
+
+def start_strength(data, prev_state):
+    prev = prev_state or {}
+    print("\n  Week 1 weights:")
+    for e in sg.LINEAR:
+        last = (prev.get(e["key"]) or {}).get("last_weight")
+        ltxt = f"   (last logged {last:g})" if last else ""
+        print(f"    {e['slot']:<20} {e['start']:g} kg   +{e['jump']:g}/week{ltxt}")
+    starts = {}
+    if confirm("Change any of them?"):
+        for e in sg.LINEAR:
+            starts[e["key"]] = pfloat(f"  {e['slot']} (kg)", e["start"])
+    data["program"] = sg.new_program(prev, starts)
+    data.pop("paused_session", None)
+    print(f"\n  ✓  {sg.NAME} created. First up: Day A.")
+    return data
+
+
+def toggle_light_week(data):
+    prog = data["program"]
+    if prog["light_left"] > 0:
+        if confirm("End the lighter week now?"):
+            prog["light_left"] = 0
+            print("  Back to normal weights.")
+    elif confirm("Make your next 4 sessions a lighter week (half the sets, 10% less weight)?"):
+        prog["light_left"] = len(sg.SEQUENCE)
+        print("  ✓  Lighter week on.")
+    return data
+
+
+def _strength_status(prog, paused, sessions):
+    day_key, day = sg.next_day(prog)
+    print(f"  {sg.NAME}  ·  Week {prog['current_week']}")
+    if prog["light_left"] > 0:
+        print(f"  🔄  LIGHTER WEEK  ·  {prog['light_left']} session(s) left")
+    print(f"  Next    : {day['name']}  (session {prog['session_number'] + 1})\n")
+    for e in day["exercises"]:
+        w, sets, reps = sg.target(prog, e)
+        tag = "▲" if e["kind"] == "linear" else " "
+        print(f"  {tag} {e['slot']:<22} {sets}×{reps:<6} " + (f"{w:g} kg" if w is not None else "by feel"))
+    if sg.should_periodise(prog):
+        print("\n  Most lifts have stalled again after two deloads: time to go periodised.")
+    if paused:
+        done = ", ".join(x["slot"] for x in paused["exercises_done"]) or "none"
+        print(f"\n  ⏸  Paused ({paused['date']}) — done: {done}")
+
 # ── Split picker ──────────────────────────────────────────────────────────────
 
-def _pick_split(default):
-    keys = list(wk.SPLITS)            # ["ul4", "fb5", "ppl6"]
-    print("  Split:")
+def _pick_split(default, strength=False):
+    splits = dict(wk.SPLITS)
+    if strength:
+        splits[sg.SPLIT] = {"name": sg.NAME, "sequence": sg.SEQUENCE}
+    keys = list(splits)
+    if default not in keys:
+        default = wk.DEFAULT_SPLIT
+    print("  Program:")
     for i, k in enumerate(keys, 1):
-        sp = wk.SPLITS[k]
+        sp = splits[k]
         mark = "  (default)" if k == default else ""
         print(f"   [{i}] {sp['name']:<20} {len(sp['sequence'])} sessions/week{mark}")
     d = keys.index(default) + 1
@@ -374,24 +530,23 @@ def _print_split(split):
 # ── New meso ──────────────────────────────────────────────────────────────────
 
 def start_new_meso(data):
-    header("NEW MESO  —  5 weeks + deload")
-    print("  Complete your sets at the week's target RPE. That's it.")
-    print("   " + " · ".join(f"W{i+1} RPE{r}" for i, r in enumerate(wk.RPE_PLAN)) + " · Deload")
-    print("  Deload week: first half full weight, second half half weight,")
-    print("  both at half sets and half reps.")
-    print()
+    header("NEW PROGRAM")
     prog = data.get("program")
     if prog and not prog.get("deload_done"):
         c = input("  This resets your current program. Continue? (y/n): ").strip().lower()
         if c != "y": return data
 
-    # Default to whatever split you were on (e.g. the one you just deloaded into)
-    split = _pick_split(wk.split_of(prog) if prog else wk.DEFAULT_SPLIT)
-    prev = (prog or {}).get("state")
+    # Default to whatever you were on (e.g. the split you just deloaded into)
+    split = _pick_split(wk.split_of(prog) if prog else wk.DEFAULT_SPLIT, strength=True)
+    prev = sg.carry_state(prog)
+    if split == sg.SPLIT:
+        return start_strength(data, prev)
+
     data["program"] = wk.new_meso(split, prev)
     data.pop("paused_session", None)
     print(f"\n  ✓  {wk.split_name(split)} meso created.  "
           f"Carried weights for {data['program']['carried']} exercises.")
+    print("  " + " · ".join(f"W{i+1} RPE{r}" for i, r in enumerate(wk.RPE_PLAN)) + " · Deload")
     print(f"  A 'week' = one full rotation ({len(wk.SPLITS[split]['sequence'])} sessions).\n")
     _print_split(split)
     return data
@@ -453,7 +608,7 @@ def start_deload_only(data):
         c = input("  This replaces your current program. Continue? (y/n): ").strip().lower()
         if c != "y": return data
     split = _pick_split(wk.DEFAULT_SPLIT)
-    prev = (prog or {}).get("state")
+    prev = sg.carry_state(prog)
     data["program"] = wk.new_deload_only(split, prev)
     data.pop("paused_session", None)
     print(f"\n  ✓  Re-entry deload ready on {wk.split_name(split)}  "
@@ -470,6 +625,14 @@ def view_history(data):
     n = min(len(sessions), 8)
     print(f"\n  Last {n} sessions:\n")
     for s in sessions[-n:]:
+        if s.get("day") in sg.DAYS:
+            tag = "  [LIGHTER]" if s.get("light_week") else ""
+            print(f"  {s['date']}  ·  Strength {sg.DAYS[s['day']]['name']}  ·  W{s['week']}{tag}")
+            for x in s["exercises"]:
+                rtxt = f"   RPE {x['rpe']:g}" if x.get("rpe") else ""
+                print(f"    · {x['name']:<22} " + "  ".join(f"{y['weight']:g}×{y['reps']}" for y in x["sets"]) + rtxt)
+            print()
+            continue
         dn = wk.SESSIONS.get(s.get("day"), {}).get("name", s.get("day","?"))
         if s.get("is_deload"):
             tag = f" [DELOAD p{s.get('deload_phase','?')}]"
@@ -486,6 +649,8 @@ def view_history(data):
 def _status(meso, paused, sessions):
     if not meso:
         print("  No program — start one (option 2)."); return
+    if sg.is_strength(meso):
+        _strength_status(meso, paused, sessions); return
     if meso.get("deload_done"):
         print("  Meso complete — start a new one (option 2)."); return
 
@@ -526,12 +691,18 @@ def main():
     print()
     print("╔════════════════════════════════════════════════╗")
     print("║         W O R K O U T   T R A C K E R         ║")
-    print("║   4-Day U/L or 6-Day PPL · RPE 7·7·8·8·9 → DL  ║")
+    print("║   Strength · Upper/Lower · Full Body · PPL     ║")
     print("╚════════════════════════════════════════════════╝")
     print(f"  v{__version__}  ·  [U] in the menu updates the app")
     data = store.load_data()
     if not data.get("program") and data.get("sessions"):
-        rebuilt = wk.rebuild_from_sessions(data["sessions"])
+        strength = sg.rebuild(data["sessions"])
+        rebuilt = None if strength else wk.rebuild_from_sessions(data["sessions"])
+        if strength:
+            data["program"] = strength
+            print(f"\n  ↺  Program was missing — rebuilt from your last "
+                  f"{strength['rebuilt_from']} logged session(s).")
+            _save(data)
         if rebuilt:
             data["program"] = rebuilt
             _, nd = wk.get_next_session(rebuilt)
@@ -546,28 +717,39 @@ def main():
         _status(data.get("program"), data.get("paused_session"), data.get("sessions", []))
         hr("═")
         print("  [1]  Start workout")
-        print("  [2]  New meso")
+        print("  [2]  New program")
         print("  [3]  View history")
-        print("  [4]  Deload-only week (re-entry)")
+        if sg.is_strength(data.get("program")):
+            on = data["program"]["light_left"] > 0
+            print("  [4]  End lighter week" if on else "  [4]  Take a lighter week")
+        else:
+            print("  [4]  Deload-only week (re-entry)")
         print(f"  [5]  Mobility + Core {'A' if ex.next_extra(data)[0] == 'mob_a' else 'B'} (extra day)")
         print("  [U]  Update app")
         print("  [0]  Exit")
         hr("═")
         c = input("  > ").strip()
-        if c == "1":
-            data = run_session(data); _save(data)
-        elif c == "2":
-            data = start_new_meso(data); _save(data)
-        elif c == "3":
-            view_history(data)
-        elif c == "5":
-            data = run_extra(data); _save(data)
-        elif c == "4":
-            data = start_deload_only(data); _save(data)
-        elif c.lower() == "u":
-            run_update()
-        elif c == "0":
-            print("\n  Hit your RPEs. 💪\n"); sys.exit(0)
+        try:
+            if c == "1":
+                data = run_session(data); _save(data)
+            elif c == "2":
+                data = start_new_meso(data); _save(data)
+            elif c == "3":
+                view_history(data)
+            elif c == "5":
+                data = run_extra(data); _save(data)
+            elif c == "4":
+                if sg.is_strength(data.get("program")):
+                    data = toggle_light_week(data)
+                else:
+                    data = start_deload_only(data)
+                _save(data)
+            elif c.lower() == "u":
+                run_update()
+            elif c == "0":
+                print("\n  Good work. 💪\n"); sys.exit(0)
+        except (PauseSession, CancelSession, FinishEarly):
+            print("\n  Back to the menu. Nothing changed.")
 
 
 def _save(data):
