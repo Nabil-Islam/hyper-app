@@ -401,7 +401,7 @@ def _strength_exercise(e, prog, sessions, day_key, first):
     entry = {"slot": e["slot"], "name": e["slot"], "muscle": e["muscle"], "sets": logged}
     if e["kind"] == "linear" and not light:
         entry["rpe"] = _prpe()
-        if prog["state"][e["key"]]["jump"] > 2.5 and entry["rpe"] >= 8:
+        if prog["state"][e["key"]]["jump"] > 2.5 and not sg.plan_of(prog).get("add_at") and entry["rpe"] >= 8:
             entry["small_jumps"] = confirm("Are the 5kg jumps getting hard? Switch to +2.5kg")
     return entry
 
@@ -699,6 +699,8 @@ def main():
     print("╚════════════════════════════════════════════════╝")
     print(f"  v{__version__}  ·  [U] in the menu updates the app")
     data = store.load_data()
+    if sg.is_strength(data.get("program")):
+        sg.refresh(data["program"])
     if not data.get("program") and data.get("sessions"):
         strength = sg.rebuild(data["sessions"])
         rebuilt = None if strength else wk.rebuild_from_sessions(data["sessions"])

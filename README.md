@@ -41,8 +41,8 @@ of A, straight into B, then rest.
 
 Pick one under menu **2**. The app sets the weights using the rules below.
 
-- **3-Day Light Start:** workouts A and B alternate, 10-11 sets each. Starts
-  light and adds weight every time. Made for keeping muscle on a cut.
+- **3-Day Maintenance:** workouts A and B alternate, 12-13 sets each. For
+  keeping muscle on a cut: weight goes up at RPE 7 or less, holds at 7.5-8.5.
 - **4-Day Strength:** days A to D, more sets, heavier start, weekly jumps.
 
 

@@ -1,8 +1,9 @@
 """
 strength.py — strength programs with rule-based weight progression.
 
-  ss3   3-Day Light Start: A/B alternating, few sets, light weights that climb
-        every session. For keeping muscle on a cut with little energy.
+  ss3   3-Day Maintenance: A/B alternating, few sets, moderately heavy. Weight
+        only goes up at RPE 7 or less and holds at RPE 7.5-8.5, so it stays hard
+        enough to keep muscle on a cut without grinding.
   str4  4-Day Strength: more volume, heavier start, weekly jumps.
 
 Barbell lifts ("linear"), decided from the reps and RPE of the last session:
@@ -70,23 +71,25 @@ STR4_DAYS = {
 
 SS3_DAYS = {
     "ss_a": {"name": "Workout A", "exercises": [
-        _lin("bb_squat", "Squat", "quads", 3, 5, 60.0, 5.0, "2-3 min", SAFETY),
-        _lin("bb_bench", "Bench Press", "chest", 3, 5, 40.0, 2.5, "2-3 min", SAFETY),
+        _lin("bb_squat", "Squat", "quads/glutes", 3, 5, 115.0, 2.5, "3 min", SAFETY),
+        _lin("bb_bench", "Bench Press", "chest", 3, 5, 82.5, 2.5, "3 min", SAFETY),
         _acc("pulldown_underhand", "Underhand Pulldown", "back", 3, 8, 12, "90 sec"),
+        _acc("seated_leg_curl", "Leg Curl", "hamstrings", 2, 10, 15, "60-90 sec"),
         _acc("db_lateral_1", "Lateral Raise", "side delts", 2, 12, 15, "60 sec", 1.0),
     ]},
     "ss_b": {"name": "Workout B", "exercises": [
-        _lin("bb_rdl", "RDL", "hamstrings", 2, 6, 40.0, 5.0, "2-3 min",
-             "Only 2 sets, so it doesn't fry your hamstrings. Stop if you get sharp pain."),
-        _lin("bb_ohp", "Overhead Press", "shoulders", 3, 5, 25.0, 2.5, "2-3 min"),
+        _lin("bb_ohp", "Overhead Press", "shoulders", 3, 5, 45.0, 2.5, "2-3 min"),
+        _lin("bb_rdl", "RDL", "hamstrings", 2, 6, 60.0, 2.5, "2 min",
+             "Just for fun: keep it easy. Stop if you get sharp pain."),
         _acc("seated_cable_row", "Cable Row", "back", 3, 8, 12, "90 sec"),
+        _acc("hip_thrust", "Hip Thrust", "glutes", 2, 8, 12, "90 sec", 5.0),
         _acc("ez_bar_curl", "Curl", "biceps", 2, 10, 15, "60 sec"),
     ]},
 }
 
 PLANS = {
-    "ss3": {"name": "3-Day Light Start", "sequence": ["ss_a", "ss_b"], "per_week": 3,
-            "days": SS3_DAYS, "every": "time",
+    "ss3": {"name": "3-Day Maintenance", "sequence": ["ss_a", "ss_b"], "per_week": 3,
+            "days": SS3_DAYS, "every": "time, while it's RPE 7 or less", "add_at": 7,
             "tip": "Low on energy? Do the first two lifts, then type /done. It still counts."},
     "str4": {"name": "4-Day Strength", "sequence": ["str_a", "str_b", "str_c", "str_d"],
              "per_week": 4, "days": STR4_DAYS, "every": "week", "tip": ""},
@@ -123,20 +126,29 @@ def _ten_off(w):
 
 # ── Lifecycle ─────────────────────────────────────────────────────────────────
 
-def new_program(split, prev_state=None, starts=None):
-    """prev_state: weights from the last program. starts: {key: kg} overrides."""
-    prev, state = prev_state or {}, {}
+def _fill_state(state, split, prev, starts):
     for d in PLANS[split]["days"].values():
         for e in d["exercises"]:
             if e["kind"] == "light" or e["key"] in state:
                 continue
             st = {"name": e["slot"], "last_weight": None, "last_reps": None}
             if e["kind"] == "linear":
-                st.update(weight=float((starts or {}).get(e["key"], e["start"])),
+                st.update(weight=float(starts.get(e["key"], e["start"])),
                           jump=e["jump"], nines=0, hard=False, cuts=0)
             else:
                 st["weight"] = (prev.get(e["key"]) or {}).get("last_weight")
             state[e["key"]] = st
+
+
+def refresh(prog):
+    """Exercises added to a plan by an app update need a slot in older saves."""
+    _fill_state(prog["state"], prog["split"], prog.get("carry_state") or {}, {})
+
+
+def new_program(split, prev_state=None, starts=None):
+    """prev_state: weights from the last program. starts: {key: kg} overrides."""
+    prev, state = prev_state or {}, {}
+    _fill_state(state, split, prev, starts or {})
     return {"type": TYPE, "split": split, "start_date": str(date.today()),
             "session_number": 0, "day_index": 0, "current_week": 1,
             "light_left": 0, "state": state,
@@ -191,7 +203,7 @@ def warmup(weight, first):
 
 # ── Progression ───────────────────────────────────────────────────────────────
 
-def _apply_linear(e, st, entry):
+def _apply_linear(e, st, entry, add_at=None):
     sets = entry["sets"]
     top = max(s["weight"] for s in sets)
     after_top = sets[[s["weight"] for s in sets].index(top):]
@@ -209,7 +221,11 @@ def _apply_linear(e, st, entry):
     if rpe >= 9:
         st["weight"], st["nines"] = top, 1
         return f"RPE 9: repeat {top:g} kg next time"
-    st["weight"], st["nines"] = top + st["jump"], 0
+    st["nines"] = 0
+    if add_at and rpe > add_at:
+        st["weight"] = top
+        return f"RPE {rpe:g}: right where you want it, stay at {top:g} kg"
+    st["weight"] = top + st["jump"]
     return f"next {st['weight']:g} kg (+{st['jump']:g})"
 
 
@@ -237,8 +253,9 @@ def apply_session(prog, session):
             if not e or not entry["sets"] or e["kind"] == "light":
                 continue
             st = prog["state"][e["key"]]
-            fn = _apply_linear if e["kind"] == "linear" else _apply_reps
-            notes.append(f"{e['slot']}: {fn(e, st, entry)}")
+            result = (_apply_linear(e, st, entry, plan.get("add_at")) if e["kind"] == "linear"
+                      else _apply_reps(e, st, entry))
+            notes.append(f"{e['slot']}: {result}")
             st["last_weight"] = max(s["weight"] for s in entry["sets"])
             st["last_reps"] = entry["sets"][-1]["reps"]
 
