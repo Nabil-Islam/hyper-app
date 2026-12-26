@@ -6,6 +6,7 @@ strength.py — strength programs with rule-based weight progression.
         enough to keep muscle on a cut without grinding.
   keep3 Keep Size, Grow Arms: 3 full-body days, no strength targets. Big muscles
         get enough sets to hold; arms, delts and forearms get a few more.
+  keep5 The same weekly sets as keep3, spread over 5 short days.
   str4  4-Day Strength: more volume, heavier start, weekly jumps.
 
 Barbell lifts ("linear"), decided from the reps and RPE of the last session:
@@ -130,6 +131,34 @@ KEEP3_DAYS = {
     ]},
 }
 
+def _short_day(name, *picks):
+    """Build a day from keep3's exercises. pick = (day, slot, superset with next?)"""
+    out = []
+    for day, slot, pair in picks:
+        e = dict(next(x for x in KEEP3_DAYS[day]["exercises"] if x["slot"] == slot))
+        e["note"] = _PAIR if pair else (SAFETY if e.get("bar") else "")
+        out.append(e)
+    return {"name": name, "exercises": out}
+
+
+KEEP5_DAYS = {
+    "short_1": _short_day("Day 1", ("keep_1", "Bench Press", False),
+                          ("keep_1", "Lateral Raise", True), ("keep_1", "EZ Bar Curl", False),
+                          ("keep_1", "Leg Extension", False)),
+    "short_2": _short_day("Day 2", ("keep_1", "Cable Row", False),
+                          ("keep_1", "Triceps Pushdown", True), ("keep_2", "Wrist Curl", False),
+                          ("keep_2", "Calf Raise", False)),
+    "short_3": _short_day("Day 3", ("keep_2", "Squat", False),
+                          ("keep_2", "DB Shoulder Press", False),
+                          ("keep_2", "Lateral Raise", True), ("keep_2", "Leg Curl", False)),
+    "short_4": _short_day("Day 4", ("keep_3", "Lat Pulldown", False),
+                          ("keep_3", "Overhead Triceps Extension", True),
+                          ("keep_3", "Reverse Curl", False), ("keep_3", "Rear Delt Fly", False)),
+    "short_5": _short_day("Day 5", ("keep_3", "Incline DB Press", False),
+                          ("keep_3", "Incline DB Curl", True), ("keep_3", "Lateral Raise", False),
+                          ("keep_3", "Leg Curl", False)),
+}
+
 PLANS = {
     "ss3": {"name": "3-Day Maintenance", "sequence": ["ss_a", "ss_b"], "per_week": 3,
             "days": SS3_DAYS, "every": "time, while it's RPE 7 or less", "add_at": 7,
@@ -139,6 +168,9 @@ PLANS = {
     "keep3": {"name": "Keep Size, Grow Arms", "sequence": ["keep_1", "keep_2", "keep_3"],
               "per_week": 3, "days": KEEP3_DAYS, "every": "",
               "tip": "Low on energy? Do the first four exercises, then type /done."},
+    "keep5": {"name": "Keep Size, 5 Short Days", "sequence": list(KEEP5_DAYS),
+              "per_week": 5, "days": KEEP5_DAYS, "every": "",
+              "tip": "Low on energy? Do the first two exercises, then type /done."},
 }
 DAYS = {k: d for p in PLANS.values() for k, d in p["days"].items()}
 
@@ -182,7 +214,12 @@ def _fill_state(state, split, prev, starts):
                 st.update(weight=float(starts.get(e["key"], e["start"])),
                           jump=e["jump"], nines=0, hard=False, cuts=0)
             else:
-                st["weight"] = e.get("start") or (prev.get(e["key"]) or {}).get("last_weight")
+                old = prev.get(e["key"]) or {}
+                # A weight from another keep-size plan beats the default start; one from
+                # a strength or RPE program used different reps, so it doesn't.
+                same = old.get("last_weight") and "jump" not in old and "w3_weight" not in old
+                st["weight"] = (old["weight"] if same
+                                else e.get("start") or old.get("last_weight"))
             state[e["key"]] = st
 
 

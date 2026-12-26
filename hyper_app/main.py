@@ -523,7 +523,7 @@ def _pick_split(default, strength=False):
     for i, k in enumerate(keys, 1):
         sp = splits[k]
         mark = "  (default)" if k == default else ""
-        print(f"   [{i}] {sp['name']:<20} {sp.get('per_week', len(sp['sequence']))} sessions/week{mark}")
+        print(f"   [{i}] {sp['name']:<24} {sp.get('per_week', len(sp['sequence']))} sessions/week{mark}")
     d = keys.index(default) + 1
     c = pint("Choose", lo=1, hi=len(keys), default=d)
     return keys[c - 1]

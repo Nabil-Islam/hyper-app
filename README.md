@@ -45,6 +45,7 @@ Pick one under menu **2**. The app sets the weights using the rules below.
   keeping muscle on a cut: weight goes up at RPE 7 or less, holds at 7.5-8.5.
 - **Keep Size, Grow Arms:** three full-body days with no strength targets. Big
   muscles (=) get enough to hold; arms, delts and forearms (↑) get more.
+- **Keep Size, 5 Short Days:** the same weekly sets in 9-12 set sessions.
 - **4-Day Strength:** days A to D, more sets, heavier start, weekly jumps.
 
 
