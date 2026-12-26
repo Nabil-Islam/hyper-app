@@ -4,6 +4,8 @@ strength.py — strength programs with rule-based weight progression.
   ss3   3-Day Maintenance: A/B alternating, few sets, moderately heavy. Weight
         only goes up at RPE 7 or less and holds at RPE 7.5-8.5, so it stays hard
         enough to keep muscle on a cut without grinding.
+  keep3 Keep Size, Grow Arms: 3 full-body days, no strength targets. Big muscles
+        get enough sets to hold; arms, delts and forearms get a few more.
   str4  4-Day Strength: more volume, heavier start, weekly jumps.
 
 Barbell lifts ("linear"), decided from the reps and RPE of the last session:
@@ -31,9 +33,9 @@ def _lin(key, slot, muscle, sets, reps, start, jump, rest, note=""):
             "reps": reps, "start": start, "jump": jump, "rest": rest, "note": note}
 
 
-def _acc(key, slot, muscle, sets, lo, hi, rest, step=2.5):
+def _acc(key, slot, muscle, sets, lo, hi, rest, step=2.5, **extra):
     return {"kind": "reps", "key": key, "slot": slot, "muscle": muscle, "sets": sets,
-            "lo": lo, "hi": hi, "rest": rest, "step": step, "note": ""}
+            "lo": lo, "hi": hi, "rest": rest, "step": step, "note": "", **extra}
 
 
 STR4_DAYS = {
@@ -87,12 +89,56 @@ SS3_DAYS = {
     ]},
 }
 
+# goal "hold": match last time. goal "grow": try to beat it.
+# bar: show warm-up sets. start: first weight, when "by feel" would be a poor guess.
+_H, _G = {"goal": "hold"}, {"goal": "grow"}
+_PAIR = "Superset with the next exercise to save time."
+KEEP3_DAYS = {
+    "keep_1": {"name": "Day 1", "exercises": [
+        _acc("bb_bench", "Bench Press", "chest", 3, 6, 10, "2-3 min", 2.5,
+             bar=True, start=77.5, **{**_H, "note": SAFETY}),
+        _acc("seated_cable_row", "Cable Row", "back", 3, 8, 12, "2 min", **_H),
+        _acc("db_lateral_1", "Lateral Raise", "side delts", 3, 12, 20, "60 sec", 1.0, **_G),
+        _acc("tricep_pushdown", "Triceps Pushdown", "triceps", 3, 10, 15, "60 sec",
+             **{**_G, "note": _PAIR}),
+        _acc("ez_bar_curl", "EZ Bar Curl", "biceps", 3, 10, 15, "60 sec", **_G),
+        _acc("leg_ext", "Leg Extension", "quads", 2, 10, 15, "60-90 sec", **_H),
+    ]},
+    "keep_2": {"name": "Day 2", "exercises": [
+        _acc("bb_squat", "Squat", "quads", 3, 6, 10, "3 min", 2.5,
+             bar=True, start=110.0, **{**_H, "note": SAFETY}),
+        _acc("db_shoulder", "DB Shoulder Press", "front delts", 3, 8, 12, "2 min", **_G),
+        _acc("db_lateral_1", "Lateral Raise", "side delts", 3, 12, 20, "60 sec", 1.0,
+             **{**_G, "note": _PAIR}),
+        _acc("db_wrist_curl", "Wrist Curl", "forearms", 3, 12, 20, "60 sec", 1.0, **_G),
+        _acc("seated_leg_curl", "Leg Curl", "hamstrings", 2, 10, 15, "60-90 sec",
+             **{**_H, "note": _PAIR}),
+        _acc("calf_1", "Calf Raise", "calves", 3, 10, 15, "60 sec", **_H),
+    ]},
+    "keep_3": {"name": "Day 3", "exercises": [
+        _acc("pulldown_normal_1", "Lat Pulldown", "back", 3, 8, 12, "2 min", **_H),
+        _acc("db_incline_1", "Incline DB Press", "chest", 2, 8, 12, "2 min", **_H),
+        _acc("oh_tricep_ext", "Overhead Triceps Extension", "triceps", 3, 10, 15, "60 sec",
+             **{**_G, "note": _PAIR}),
+        _acc("incline_db_curl", "Incline DB Curl", "biceps", 3, 10, 15, "60 sec", 1.0, **_G),
+        _acc("db_lateral_1", "Lateral Raise", "side delts", 2, 12, 20, "60 sec", 1.0,
+             **{**_G, "note": _PAIR}),
+        _acc("reverse_curl", "Reverse Curl", "forearms", 2, 10, 15, "60 sec", **_G),
+        _acc("rear_delt_machine", "Rear Delt Fly", "rear delts", 2, 12, 20, "60 sec",
+             **{**_H, "note": _PAIR}),
+        _acc("seated_leg_curl", "Leg Curl", "hamstrings", 2, 10, 15, "60-90 sec", **_H),
+    ]},
+}
+
 PLANS = {
     "ss3": {"name": "3-Day Maintenance", "sequence": ["ss_a", "ss_b"], "per_week": 3,
             "days": SS3_DAYS, "every": "time, while it's RPE 7 or less", "add_at": 7,
             "tip": "Low on energy? Do the first two lifts, then type /done. It still counts."},
     "str4": {"name": "4-Day Strength", "sequence": ["str_a", "str_b", "str_c", "str_d"],
              "per_week": 4, "days": STR4_DAYS, "every": "week", "tip": ""},
+    "keep3": {"name": "Keep Size, Grow Arms", "sequence": ["keep_1", "keep_2", "keep_3"],
+              "per_week": 3, "days": KEEP3_DAYS, "every": "",
+              "tip": "Low on energy? Do the first four exercises, then type /done."},
 }
 DAYS = {k: d for p in PLANS.values() for k, d in p["days"].items()}
 
@@ -136,7 +182,7 @@ def _fill_state(state, split, prev, starts):
                 st.update(weight=float(starts.get(e["key"], e["start"])),
                           jump=e["jump"], nines=0, hard=False, cuts=0)
             else:
-                st["weight"] = (prev.get(e["key"]) or {}).get("last_weight")
+                st["weight"] = e.get("start") or (prev.get(e["key"]) or {}).get("last_weight")
             state[e["key"]] = st
 
 
@@ -182,7 +228,7 @@ def target(prog, e):
         w = prog["state"][e["key"]]["weight"]
     if w is not None and light:
         w *= 0.9
-    if w is not None and e["kind"] != "reps":
+    if w is not None and (e["kind"] != "reps" or e.get("bar")):
         w = max(BAR, round_plate(w))
     elif w is not None:
         w = round(w, 1)
@@ -236,7 +282,8 @@ def _apply_reps(e, st, entry):
         st["weight"] = w + e["step"]
         return f"every set hit {e['hi']}: go up to about {st['weight']:g} kg"
     st["weight"] = w
-    return f"stay at {w:g} kg, add reps"
+    tail = "match it next time" if e.get("goal") == "hold" else "add reps"
+    return f"stay at {w:g} kg, {tail}"
 
 
 def apply_session(prog, session):
@@ -277,6 +324,8 @@ def apply_session(prog, session):
 
 def should_periodise(prog):
     """Most lifts needed another cut after already having two."""
+    if not linear(prog["split"]):
+        return False
     return (sum(prog["state"][e["key"]]["cuts"] >= 3 for e in linear(prog["split"]))
             >= _most(prog["split"]))
 

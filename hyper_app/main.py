@@ -382,9 +382,13 @@ def _strength_exercise(e, prog, sessions, day_key, first):
         print("  Lighter week: half the sets, 10% less weight.")
     elif e["kind"] == "light":
         print("  80% of your Day A squat. Keep it easy and crisp.")
+    elif e.get("goal") == "hold":
+        print("  = HOLD: match last time and leave 2-3 in reserve. No need to beat it.")
+    elif e.get("goal") == "grow":
+        print("  ↑ GROW: stop 1-2 short of failure and try to beat last time by a rep.")
     elif not barbell:
         print(f"  Leave ~2 in reserve. Add weight once every set hits {e['hi']}.")
-    if barbell:
+    if barbell or (e.get("bar") and weight):
         lead = "Warm up" if first else "Lighter sets first"
         print(f"  {lead}: " + " → ".join(f"{w:g}×{r}" for w, r in sg.warmup(weight, first)))
     if e["note"]:
@@ -456,6 +460,12 @@ def run_strength(data):
 def start_strength(data, split, prev_state):
     prev, plan = prev_state or {}, sg.PLANS[split]
     lifts = sg.linear(split)
+    if not lifts:
+        data["program"] = sg.new_program(split, prev)
+        data.pop("paused_session", None)
+        print(f"\n  ✓  {plan['name']} created. First up: {sg.next_day(data['program'])[1]['name']}.")
+        print("  = hold (match last time)   ↑ grow (beat last time)")
+        return data
     print("\n  Starting weights:")
     for e in lifts:
         last = (prev.get(e["key"]) or {}).get("last_weight")
@@ -492,8 +502,8 @@ def _strength_status(prog, paused, sessions):
     print(f"  Next    : {day['name']}  (session {prog['session_number'] + 1})\n")
     for e in day["exercises"]:
         w, sets, reps = sg.target(prog, e)
-        tag = "▲" if e["kind"] == "linear" else " "
-        print(f"  {tag} {e['slot']:<22} {sets}×{reps:<6} " + (f"{w:g} kg" if w is not None else "by feel"))
+        tag = "▲" if e["kind"] == "linear" else {"hold": "=", "grow": "↑"}.get(e.get("goal"), " ")
+        print(f"  {tag} {e['slot']:<27} {sets}×{reps:<6} " + (f"{w:g} kg" if w is not None else "by feel"))
     if sg.should_periodise(prog):
         print("\n  Most lifts have stalled again after two deloads: time to go periodised.")
     if paused:
